@@ -94,6 +94,7 @@ defmodule Code.Formatter.ContainersTest do
       assert_same ~S(%{"key" => 1, foo:})
       assert_same "%User{name:, age: 1}"
       assert_same "%{user | name:}"
+      assert_same "%User{user | name:, age: 1}"
       assert_same "%{^foo:} = map"
       assert_same "[^foo:, bar:] = list"
       assert_same "%{__MODULE__:}"

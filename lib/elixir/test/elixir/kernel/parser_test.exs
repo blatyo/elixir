@@ -1268,6 +1268,8 @@ defmodule Kernel.ParserTest do
             {~S(%{"k" => 1, foo:}), ~S(%{"k" => 1, foo: foo})},
             {"%User{name:}", "%User{name: name}"},
             {"%{user | name:}", "%{user | name: name}"},
+            {"%User{user | name:}", "%User{user | name: name}"},
+            {"%User{user | name:, age:}", "%User{user | name: name, age: age}"},
             {"bar(1, foo:, b: 2)", "bar(1, foo: foo, b: 2)"},
             {"Mod.fun(foo:)", "Mod.fun(foo: foo)"},
             {"%{^foo:} = m", "%{foo: ^foo} = m"},

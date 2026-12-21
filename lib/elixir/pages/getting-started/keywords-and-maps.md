@@ -211,6 +211,8 @@ iex> %{name:, age: 23}
 %{name: "John", age: 23}
 iex> [name:]
 [name: "John"]
+iex> %{%{name: "Mary", age: 23} | name:}
+%{name: "John", age: 23}
 ```
 
 In patterns, the shorthand binds a variable with the same name as the key. Use `^` to match on the value of an existing variable instead:

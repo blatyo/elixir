@@ -91,7 +91,7 @@ Maps use the `%{...}` notation and each key-value is given by pairs marked with 
 
 Both keyword lists (list of two-element tuples where the first element is an atom) and maps with atom keys support a keyword notation where the colon character `:` is moved to the end of the atom. `%{hello: "world"}` is equivalent to `%{:hello => "world"}` and `[foo: :bar]` is equivalent to `[{:foo, :bar}]`. We discuss keywords in later sections.
 
-When the value of a keyword entry is a variable with the same name as the key, the value can be omitted. `%{name:}` is equivalent to `%{name: name}`, `[name:]` is equivalent to `[name: name]`, and `fun(name:)` is equivalent to `fun(name: name)`. In patterns, `%{name:}` binds the variable `name` and `%{^name:}` is equivalent to `%{name: ^name}`. This shorthand is only available for keys that are valid variable names, and only inside lists, maps, structs, and calls with parentheses: calls without parentheses, such as `fun name:`, are ambiguous and raise a syntax error.
+When the value of a keyword entry is a variable with the same name as the key, the value can be omitted. `%{name:}` is equivalent to `%{name: name}`, `[name:]` is equivalent to `[name: name]`, `%User{user | name:}` is equivalent to `%User{user | name: name}`, and `fun(name:)` is equivalent to `fun(name: name)`. In patterns, `%{name:}` binds the variable `name` and `%{^name:}` is equivalent to `%{name: ^name}`. This shorthand is only available for keys that are valid variable names, and only inside lists, maps, structs, and calls with parentheses: calls without parentheses, such as `fun name:`, are ambiguous and raise a syntax error.
 
 ### Structs
 

@@ -29,6 +29,11 @@ defmodule Kernel.KeywordShorthandTest do
     name = "Allen"
     assert %{%{name: "José", age: 1} | name:} == %{name: "Allen", age: 1}
     assert %{%User{name: "José"} | name:} == %User{name: "Allen"}
+
+    user = %User{name: "José", age: 1}
+    age = 2
+    assert %User{user | name:} == %User{name: "Allen", age: 1}
+    assert %User{user | name:, age:} == %User{name: "Allen", age: 2}
   end
 
   test "passes keyword arguments" do
