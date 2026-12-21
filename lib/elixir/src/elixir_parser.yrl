@@ -30,14 +30,14 @@ Nonterminals
   call_args_no_parens_comma_expr call_args_no_parens_all call_args_no_parens_many
   call_args_no_parens_many_strict
   stab stab_eoe stab_expr stab_op_eol_and_expr stab_parens_many
-  kw_eol kw_base kw_data kw_call call_args_no_parens_kw_expr call_args_no_parens_kw
+  kw_eol kw_shorthand_expr kw_base kw_data kw_call call_args_no_parens_kw_expr call_args_no_parens_kw
   dot_op dot_alias dot_bracket_identifier dot_call_identifier
   dot_identifier dot_op_identifier dot_do_identifier dot_paren_identifier
   do_block fn_eoe do_eoe block_eoe block_item block_list
   .
 
 Terminals
-  identifier kw_identifier kw_identifier_safe kw_identifier_unsafe bracket_identifier
+  identifier kw_identifier kw_identifier_safe kw_identifier_unsafe kw_shorthand bracket_identifier
   paren_identifier do_identifier block_identifier op_identifier
   fn 'end' alias
   atom atom_quoted atom_safe atom_unsafe bin_string list_string sigil
@@ -572,8 +572,13 @@ kw_eol -> kw_identifier_safe eol : build_quoted_atom('$1', true, kw_identifier_m
 kw_eol -> kw_identifier_unsafe : build_quoted_atom('$1', false, kw_identifier_meta('$1')).
 kw_eol -> kw_identifier_unsafe eol : build_quoted_atom('$1', false, kw_identifier_meta('$1')).
 
+kw_shorthand_expr -> kw_shorthand : build_kw_shorthand(nil, '$1').
+kw_shorthand_expr -> unary_op_eol kw_shorthand : build_kw_shorthand('$1', '$2').
+
 kw_base -> kw_eol container_expr : [{'$1', '$2'}].
+kw_base -> kw_shorthand_expr : ['$1'].
 kw_base -> kw_base ',' kw_eol container_expr : [{'$3', '$4'} | '$1'].
+kw_base -> kw_base ',' kw_shorthand_expr : ['$3' | '$1'].
 
 kw_call -> kw_base : reverse('$1').
 kw_call -> kw_base ',' : warn_trailing_comma('$2'), reverse('$1').
@@ -585,6 +590,7 @@ kw_data -> kw_base ',' matched_expr : maybe_bad_keyword_data_follow_up('$2', '$1
 
 call_args_no_parens_kw_expr -> kw_eol matched_expr : {'$1', '$2'}.
 call_args_no_parens_kw_expr -> kw_eol no_parens_expr : warn_nested_no_parens_keyword('$1', '$2'), {'$1', '$2'}.
+call_args_no_parens_kw_expr -> kw_shorthand_expr : error_no_parens_kw_shorthand('$1').
 
 call_args_no_parens_kw -> call_args_no_parens_kw_expr : ['$1'].
 call_args_no_parens_kw -> call_args_no_parens_kw_expr ',' call_args_no_parens_kw : ['$1' | '$3'].
@@ -970,6 +976,38 @@ build_call({op_identifier, Location, Identifier}, [Arg]) ->
 
 build_call({_, Location, Identifier}, Args) ->
   {Identifier, meta_from_location(Location), Args}.
+
+%% Keyword shorthand
+
+build_kw_shorthand(Prefix, {kw_shorthand, Location, Atom} = Token) ->
+  Key = handle_literal(Atom, Token, [{format, keyword}]),
+  VarMeta =
+    case ?token_metadata() of
+      true -> [{shorthand, true} | meta_from_location(Location)];
+      false -> meta_from_location(Location)
+    end,
+  Var = {Atom, VarMeta, nil},
+  case Prefix of
+    nil ->
+      {Key, Var};
+    {_, _, '^'} ->
+      {Key, build_unary_op(Prefix, Var)};
+    {_, PrefixLocation, Op} ->
+      return_error(PrefixLocation,
+        "only the pin operator (^) can be used before a shorthand keyword. Syntax error before: ",
+        atom_to_list(Op) ++ atom_to_list(Atom) ++ ":")
+  end.
+
+error_no_parens_kw_shorthand({Key, Value}) ->
+  {Name, Meta} = kw_shorthand_name(Key, Value),
+  return_error_with_meta(Meta,
+    "shorthand keywords are ambiguous in calls without parentheses, "
+    "add parentheses around the call arguments, for example: some_call(" ++ Name ++ ":) "
+    "instead of some_call " ++ Name ++ ":. Syntax error before: ",
+    Name ++ ":").
+
+kw_shorthand_name(_Key, {'^', _, [{Atom, Meta, nil}]}) -> {atom_to_list(Atom), Meta};
+kw_shorthand_name(_Key, {Atom, Meta, nil}) -> {atom_to_list(Atom), Meta}.
 
 %% Fn
 

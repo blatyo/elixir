@@ -12,6 +12,7 @@
 
 #### Elixir
 
+  * [Kernel] Add keyword shorthand: `%{foo:}`, `[foo:]`, and `fun(foo:)` are equivalent to `%{foo: foo}`, `[foo: foo]`, and `fun(foo: foo)`. In patterns, `%{foo:}` binds `foo` and `%{^foo:}` is equivalent to `%{foo: ^foo}`. Calls without parentheses, such as `fun foo:`, raise an ambiguity error
   * [Access] Allow `Access.get_and_update/3` callbacks to return `:skip`, which returns the current value and leaves the container unchanged. This is supported by `Map.get_and_update/3`, `Map.get_and_update!/3`, `Keyword.get_and_update/3`, `Keyword.get_and_update!/3`, and all accessors in the `Access` module
 
 #### Mix

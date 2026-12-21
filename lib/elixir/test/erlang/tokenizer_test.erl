@@ -89,6 +89,28 @@ kw_test() ->
   [{kw_identifier, {1, 1, _}, foo}, {bin_string, {1, 6, nil}, [<<"bar">>]}] = tokenize("foo: \"bar\""),
   [{kw_identifier, {1, 1, _}, '+'}, {bin_string, {1, 6, nil}, [<<"bar">>]}] = tokenize("\"+\": \"bar\"").
 
+kw_shorthand_test() ->
+  [{'%{}', _}, {'{', _}, {kw_shorthand, {1, 3, _}, foo}, {',', _},
+   {kw_shorthand, {1, 9, _}, bar}, {'}', _}] = tokenize("%{foo:, bar:}"),
+  [{'[', _}, {kw_shorthand, {1, 2, _}, foo}, {']', _}] = tokenize("[foo: ]"),
+  [{paren_identifier, _, bar}, {'(', _}, {kw_shorthand, {1, 5, _}, foo}, {')', _}] =
+    tokenize("bar(foo:)"),
+  [{'[', _}, {unary_op, _, '^'}, {kw_shorthand, {1, 3, _}, foo}, {']', _}] = tokenize("[^foo:]"),
+  [{'[', _}, {kw_shorthand, {1, 2, _}, foo}, {eol, _}, {']', _}] = tokenize("[foo: # comment\n]"),
+  [{'[', _}, {kw_shorthand, {1, 2, _}, '__MODULE__'}, {']', _}] = tokenize("[__MODULE__:]"),
+  [{'[', _}, {kw_identifier, {1, 2, _}, foo}, {eol, _}, {int, _, _}, {']', _}] =
+    tokenize("[foo:\n1]"),
+  [{identifier, _, foo}, {type_op, _, '::'}, {identifier, _, bar}] = tokenize("foo::bar").
+
+kw_shorthand_error_test() ->
+  {_, {"invalid shorthand keyword ", _}, "Foo:"} = tokenize_error("[Foo:]"),
+  {_, {"invalid shorthand keyword ", _}, "foo?:"} = tokenize_error("[foo?:]"),
+  {_, {"invalid shorthand keyword ", _}, "do:"} = tokenize_error("[do:]"),
+  {_, "invalid shorthand keyword. " ++ _, _} = tokenize_error("[\"foo\":]"),
+  {_, "module attributes cannot be used as shorthand keywords" ++ _, "foo:"} =
+    tokenize_error("[@foo:]"),
+  {_, "keyword foo: is missing its value" ++ _, "foo:"} = tokenize_error("bar foo:\nend").
+
 int_test() ->
   [{int, {1, 1, 123}, "123"}] = tokenize("123"),
   [{int, {1, 1, 123}, "123"}, {';', {1, 4, 0}}] = tokenize("123;"),

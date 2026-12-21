@@ -1257,6 +1257,101 @@ defmodule Kernel.ParserTest do
     end
   end
 
+  describe "keyword shorthand" do
+    test "expands to the long form" do
+      for {short, long} <- [
+            {"[foo:]", "[foo: foo]"},
+            {"[a: 1, foo:, b: 2]", "[a: 1, foo: foo, b: 2]"},
+            {"[foo:,]", "[foo: foo]"},
+            {"%{foo:, bar:}", "%{foo: foo, bar: bar}"},
+            {"%{foo: }", "%{foo: foo}"},
+            {~S(%{"k" => 1, foo:}), ~S(%{"k" => 1, foo: foo})},
+            {"%User{name:}", "%User{name: name}"},
+            {"%{user | name:}", "%{user | name: name}"},
+            {"bar(1, foo:, b: 2)", "bar(1, foo: foo, b: 2)"},
+            {"Mod.fun(foo:)", "Mod.fun(foo: foo)"},
+            {"%{^foo:} = m", "%{foo: ^foo} = m"},
+            {"[^foo:] = m", "[foo: ^foo] = m"},
+            {"%{_foo:}", "%{_foo: _foo}"},
+            {"%{__MODULE__:, __ENV__:}", "%{__MODULE__: __MODULE__, __ENV__: __ENV__}"},
+            {"%{\n  foo:,\n  bar:\n}", "%{foo: foo, bar: bar}"},
+            {"%{foo:, # comment\n bar:}", "%{foo: foo, bar: bar}"}
+          ] do
+        assert strip_meta(parse!(short)) == strip_meta(parse!(long)),
+               "expected #{short} to parse as #{long}"
+      end
+    end
+
+    test "with columns" do
+      assert Code.string_to_quoted!("%{foo:}", columns: true) ==
+               {:%{}, [line: 1, column: 1], [foo: {:foo, [line: 1, column: 3], nil}]}
+
+      assert Code.string_to_quoted!("%{^foo:}", columns: true) ==
+               {:%{}, [line: 1, column: 1],
+                [foo: {:^, [line: 1, column: 3], [{:foo, [line: 1, column: 4], nil}]}]}
+    end
+
+    test "with token metadata" do
+      assert Code.string_to_quoted!("[foo:]", token_metadata: true) ==
+               [foo: {:foo, [shorthand: true, line: 1], nil}]
+
+      assert Code.string_to_quoted!("[foo: foo]", token_metadata: true) ==
+               [foo: {:foo, [line: 1], nil}]
+    end
+
+    test "with literal encoder" do
+      encoder = &{:ok, {:__block__, &2, [&1]}}
+
+      assert Code.string_to_quoted!("[foo:]", literal_encoder: encoder) ==
+               {:__block__, [line: 1],
+                [[{{:__block__, [format: :keyword, line: 1], [:foo]}, {:foo, [line: 1], nil}}]]}
+    end
+
+    test "does not change existing keywords" do
+      assert parse!("bar foo:\n1") == parse!("bar(foo: 1)")
+      assert parse!("[foo:\n1]") == parse!("[foo: 1]")
+
+      assert parse!("foo::bar") ==
+               {:"::", [line: 1], [{:foo, [line: 1], nil}, {:bar, [line: 1], nil}]}
+
+      assert parse!(~S(<<"foo"::binary>>)) == parse!(~S(<<"foo" :: binary>>))
+    end
+
+    test "errors in calls without parentheses" do
+      msg = "shorthand keywords are ambiguous in calls without parentheses"
+      assert_syntax_error([msg, "some_call(foo:)"], "bar foo:, baz: 1")
+      assert_syntax_error([msg], "bar baz: 1, foo:, qux: 2")
+      assert_syntax_error([msg], "bar(baz foo:)")
+      assert_syntax_error([msg], "[bar foo:]")
+
+      assert_syntax_error(
+        ["keyword foo: is missing its value", "some_call(foo:)"],
+        "if true do\n  bar foo:\nend"
+      )
+    end
+
+    test "errors on invalid keys" do
+      assert_syntax_error(["invalid shorthand keyword Foo:", ~S("Foo: value")], "%{Foo:}")
+      assert_syntax_error(["invalid shorthand keyword foo?:"], "%{foo?:}")
+      assert_syntax_error(["invalid shorthand keyword foo!:"], "%{foo!:}")
+      assert_syntax_error(["invalid shorthand keyword do:", "reserved word"], "%{do:}")
+      assert_syntax_error(["invalid shorthand keyword nil:", "reserved word"], "[nil:]")
+      assert_syntax_error(["quoted keyword keys must be given a value"], ~S(%{"foo":}))
+      assert_syntax_error(["quoted keyword keys must be given a value"], ~S(%{"foo #{x}": }))
+      assert_syntax_error([~S(write "foo: @foo" instead)], "%{@foo:}")
+    end
+
+    test "errors on prefixes other than pin" do
+      msg = "only the pin operator (^) can be used before a shorthand keyword"
+      assert_syntax_error([msg, "!foo:"], "%{!foo:}")
+      assert_syntax_error([msg, "-foo:"], "[-foo:]")
+    end
+
+    test "errors where keywords are not allowed" do
+      assert_syntax_error(["unexpected keyword list inside tuple"], "{foo:}")
+    end
+  end
+
   describe "syntax errors" do
     test "invalid heredoc start" do
       assert_syntax_error(
@@ -2009,6 +2104,8 @@ defmodule Kernel.ParserTest do
   end
 
   defp parse!(string), do: Code.string_to_quoted!(string)
+
+  defp strip_meta(quoted), do: Macro.prewalk(quoted, &Macro.update_meta(&1, fn _ -> [] end))
 
   defp assert_syntax_error(given_messages, source) do
     e = assert_raise SyntaxError, fn -> parse!(source) end

@@ -203,6 +203,26 @@ iex> map = %{name: "John", age: 23}
 %{name: "John", age: 23}
 ```
 
+When the value is a variable with the same name as the key, you can omit the value. This works in keyword lists, maps, structs, and function calls with parentheses:
+
+```elixir
+iex> name = "John"
+iex> %{name:, age: 23}
+%{name: "John", age: 23}
+iex> [name:]
+[name: "John"]
+```
+
+In patterns, the shorthand binds a variable with the same name as the key. Use `^` to match on the value of an existing variable instead:
+
+```elixir
+iex> %{age:} = %{name: "John", age: 23}
+iex> age
+23
+iex> %{^age:} = %{name: "Mary", age: 23}
+%{name: "Mary", age: 23}
+```
+
 When a key is an atom, we can also access them using the `map.key` syntax:
 
 ```elixir

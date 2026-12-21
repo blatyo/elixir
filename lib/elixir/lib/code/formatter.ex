@@ -620,7 +620,44 @@ defmodule Code.Formatter do
 
   # keyword: :list
   # key => value
+  # key: (keyword shorthand)
   defp quoted_to_algebra_without_comments({left_arg, right_arg}, context, state) do
+    case keyword_shorthand(left_arg, right_arg) do
+      {:ok, shorthand} ->
+        {shorthand |> string() |> color_doc(:atom, state.inspect_opts), state}
+
+      :error ->
+        pair_to_algebra(left_arg, right_arg, context, state)
+    end
+  end
+
+  # #PID's and #Ref's may appear on regular AST
+  # Other foreign structures, such as maps and structs,
+  # may appear from Macro.to_string, so we stick a limit,
+  # although they won't be formatted accordingly.
+  defp quoted_to_algebra_without_comments(unknown, _context, state) do
+    {inspect(unknown, printable_limit: :infinity), state}
+  end
+
+  # The formatter keeps the style that was written: only values
+  # parsed from shorthand (marked with :shorthand metadata, which
+  # requires token metadata) are written back as shorthand.
+  defp keyword_shorthand({:__block__, key_meta, [atom]}, value) when is_atom(atom) do
+    with :keyword <- key_meta[:format],
+         {prefix, {^atom, var_meta, nil}} <- shorthand_value(value),
+         true <- Keyword.get(var_meta, :shorthand, false) do
+      {:ok, prefix <> Macro.inspect_atom(:key, atom)}
+    else
+      _ -> :error
+    end
+  end
+
+  defp keyword_shorthand(_left, _right), do: :error
+
+  defp shorthand_value({:^, _, [var]}), do: {"^", var}
+  defp shorthand_value(var), do: {"", var}
+
+  defp pair_to_algebra(left_arg, right_arg, context, state) do
     {left, op, right, state} =
       if keyword_key?(left_arg) do
         {left, state} =
@@ -659,14 +696,6 @@ defmodule Code.Formatter do
       )
 
     {doc, state}
-  end
-
-  # #PID's and #Ref's may appear on regular AST
-  # Other foreign structures, such as maps and structs,
-  # may appear from Macro.to_string, so we stick a limit,
-  # although they won't be formatted accordingly.
-  defp quoted_to_algebra_without_comments(unknown, _context, state) do
-    {inspect(unknown, printable_limit: :infinity), state}
   end
 
   ## Blocks

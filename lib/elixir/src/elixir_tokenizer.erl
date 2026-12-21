@@ -690,7 +690,39 @@ tokenize(String, Line, Column, OriginalScope, Tokens) ->
       HasAt = lists:member(at, Special),
       Scope = track_ascii(Ascii, OriginalScope),
 
+      IsShorthand = (not HasAt) andalso is_kw_shorthand(Rest),
+      PreviousWasAt = case Tokens of [{at_op, _, _} | _] -> true; _ -> false end,
+
       case Rest of
+        [$: | _] when IsShorthand, PreviousWasAt ->
+          Message = "module attributes cannot be used as shorthand keywords, write \"" ++
+            atom_to_list(Atom) ++ ": @" ++ atom_to_list(Atom) ++ "\" instead. Syntax error before: ",
+          error({?LOC(Line, Column), Message, atom_to_list(Atom) ++ ":"}, String, Scope, Tokens);
+
+        [$: | T] when IsShorthand ->
+          case kw_shorthand_error(Kind, Atom) of
+            nil ->
+              Token = {kw_shorthand, {Line, Column, Unencoded}, Atom},
+              tokenize(T, Line, Column + Length + 1, Scope, [Token | Tokens]);
+
+            Message ->
+              AtomName = atom_to_list(Atom) ++ [$:],
+              error({?LOC(Line, Column), Message, AtomName}, String, Scope, Tokens)
+          end;
+
+        [$: | T] when ?is_space(hd(T)), Kind == identifier, not HasAt ->
+          case is_kw_followed_by_end(T) andalso kw_shorthand_error(Kind, Atom) == nil of
+            true ->
+              Name = atom_to_list(Atom),
+              Message = "keyword " ++ Name ++ ": is missing its value. Shorthand keywords are ambiguous "
+                "in calls without parentheses, add parentheses around the call arguments, for example: "
+                "some_call(" ++ Name ++ ":) instead of some_call " ++ Name ++ ":. Syntax error before: ",
+              error({?LOC(Line, Column), Message, Name ++ ":"}, String, Scope, Tokens);
+            false ->
+              Token = {kw_identifier, {Line, Column, Unencoded}, Atom},
+              tokenize(T, Line, Column + Length + 1, Scope, [Token | Tokens])
+          end;
+
         [$: | T] when ?is_space(hd(T)) ->
           Token = {kw_identifier, {Line, Column, Unencoded}, Atom},
           tokenize(T, Line, Column + Length + 1, Scope, [Token | Tokens]);
@@ -741,6 +773,65 @@ tokenize(String, Line, Column, OriginalScope, Tokens) ->
 
 previous_was_dot([{'.', _} | _]) -> true;
 previous_was_dot(_) -> false.
+
+check_quoted_kw_shorthand({_, _, _, [$: | _] = Rest, _, _} = Result) ->
+  case is_kw_shorthand(Rest) of
+    true -> quoted_kw_shorthand;
+    false -> Result
+  end;
+check_quoted_kw_shorthand(Result) ->
+  Result.
+
+%% Keyword shorthand
+%%
+%% `foo:` followed (after whitespace, newlines and comments) by
+%% a comma or a closing delimiter is shorthand for `foo: foo`.
+%% This is always a syntax error without shorthand, so no valid
+%% code changes meaning.
+
+is_kw_shorthand([$: | T]) -> is_kw_shorthand_follow(T);
+is_kw_shorthand(_) -> false.
+
+is_kw_shorthand_follow([H | T]) when ?is_space(H) -> is_kw_shorthand_follow(T);
+is_kw_shorthand_follow("\\\n" ++ T) -> is_kw_shorthand_follow(T);
+is_kw_shorthand_follow("\\\r\n" ++ T) -> is_kw_shorthand_follow(T);
+is_kw_shorthand_follow([$# | T]) -> is_kw_shorthand_follow(skip_comment(T));
+is_kw_shorthand_follow([H | _]) -> (H =:= $,) orelse (H =:= $)) orelse (H =:= $]) orelse (H =:= $});
+is_kw_shorthand_follow([]) -> false.
+
+is_kw_followed_by_end([H | T]) when ?is_space(H) -> is_kw_followed_by_end(T);
+is_kw_followed_by_end([$# | T]) -> is_kw_followed_by_end(skip_comment(T));
+is_kw_followed_by_end("end" ++ T) -> not is_identifier_continuation(T);
+is_kw_followed_by_end(_) -> false.
+
+is_identifier_continuation([H | _]) ->
+  ?is_downcase(H) orelse ?is_upcase(H) orelse ?is_digit(H) orelse
+    H =:= $_ orelse H =:= $? orelse H =:= $! orelse H =:= $: orelse H > 127;
+is_identifier_continuation([]) -> false.
+
+skip_comment("\n" ++ _ = Rest) -> Rest;
+skip_comment("\r\n" ++ _ = Rest) -> Rest;
+skip_comment([_ | T]) -> skip_comment(T);
+skip_comment([]) -> [].
+
+kw_shorthand_error(identifier, Atom) ->
+  Name = atom_to_list(Atom),
+  Reserved = lists:member(Atom, ['do', 'end', 'fn', 'true', 'false', 'nil', 'when', 'and',
+                                 'or', 'not', 'in', 'catch', 'rescue', 'after', 'else']),
+
+  case lists:last(Name) of
+    _ when Reserved -> kw_shorthand_message(Name, "is a reserved word");
+    $? -> kw_shorthand_message(Name, "is not a variable name");
+    $! -> kw_shorthand_message(Name, "is not a variable name");
+    _ -> nil
+  end;
+kw_shorthand_error(_Kind, Atom) ->
+  kw_shorthand_message(atom_to_list(Atom), "is not a variable name").
+
+kw_shorthand_message(Name, Why) ->
+  {"invalid shorthand keyword ",
+   ". Only variable names can be used as shorthand keywords and \"" ++ Name ++ "\" " ++ Why ++
+     ". Write \"" ++ Name ++ ": value\" instead"}.
 
 unexpected_token([T | Rest], Line, Column, Scope, Tokens) ->
   Message =
@@ -821,7 +912,12 @@ handle_heredocs(T, Line, Column, H, Scope, Tokens) ->
   end.
 
 handle_strings(T, Line, Column, H, Scope, Tokens) ->
-  case elixir_interpolation:extract(Line, Column, Scope, true, T, H) of
+  case check_quoted_kw_shorthand(elixir_interpolation:extract(Line, Column, Scope, true, T, H)) of
+    quoted_kw_shorthand ->
+      Reason = {?LOC(Line, Column - 1), "invalid shorthand keyword. Only variable names can be used as "
+                "shorthand keywords, quoted keyword keys must be given a value. Syntax error before: ", [H]},
+      error(Reason, [H | T], Scope, Tokens);
+
     {error, Reason} ->
       interpolation_error(Reason, [H | T], Scope, Tokens, " (for string starting at line ~B)", [Line], Line, Column-1, [H], [H]);
 

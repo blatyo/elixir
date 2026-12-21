@@ -86,6 +86,48 @@ defmodule Code.Formatter.ContainersTest do
     end
   end
 
+  describe "keyword shorthand" do
+    test "keeps the style that was written" do
+      assert_same "[foo:, bar: bar]"
+      assert_same "%{foo:, bar:}"
+      assert_same "%{foo: foo, bar: bar}"
+      assert_same ~S(%{"key" => 1, foo:})
+      assert_same "%User{name:, age: 1}"
+      assert_same "%{user | name:}"
+      assert_same "%{^foo:} = map"
+      assert_same "[^foo:, bar:] = list"
+      assert_same "%{__MODULE__:}"
+      assert_same "fun(a, foo:, bar: 1)"
+      assert_same "Mod.fun(foo:)"
+    end
+
+    test "normalizes spacing" do
+      assert_format "%{foo:,bar:}", "%{foo:, bar:}"
+      assert_format "%{foo: }", "%{foo:}"
+      assert_format "[foo: ,]", "[foo:]"
+    end
+
+    test "breaks like keywords" do
+      assert_format "%{first_name:, last_name:, email:}",
+                    """
+                    %{
+                      first_name:,
+                      last_name:,
+                      email:
+                    }
+                    """,
+                    @short_length
+
+      assert_same """
+      %{
+        # comment
+        foo:,
+        bar:
+      }
+      """
+    end
+  end
+
   describe "lists" do
     test "empty" do
       assert_format "[ ]", "[]"
